@@ -1,0 +1,7 @@
+# Asset and dependency notices
+
+- The browser detector uses Google MediaPipe Tasks Vision 0.10.32, distributed under Apache 2.0. The license is included in `docs/vendor/vision/LICENSE`. [MediaPipe repository](https://github.com/google-ai-edge/mediapipe) · [Versioned npm package](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32)
+- The bundled EfficientDet-Lite0 int8 detector is the Google AI Edge model release 1. [Object Detector model documentation](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) · [Model artifact](https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite)
+- fflate 0.8.2 provides the in-browser ZIP writer and is distributed under the MIT license. Its license is in `docs/vendor/fflate-LICENSE`. [fflate](https://github.com/101arrowz/fflate)
+- Instrument Serif and DM Sans are distributed under the SIL Open Font License 1.1. Their licenses are supplied alongside the fonts in `docs/assets/fonts/`. [Instrument Serif](https://github.com/google/fonts/tree/main/ofl/instrumentserif) · [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans)
+- The sample still life in `docs/assets/regimental-study.webp` was generated using the built-in ImageGen tool. The brief called for a single untied midnight-navy silk tie with rust and gold diagonal stripes, loosely looped on a camel-coloured tailoring table in directional daylight. The library swatches are original procedural fabrics.
