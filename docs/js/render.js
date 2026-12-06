@@ -1,4 +1,5 @@
 import { canvas } from './pattern.js';
+import { printPng, printPpi, printBandHeight } from './print-png.js';
 import { outline, patternMatrix, fullArtwork, makerNotes } from './artwork.js';
 
 function fabric(ctx, tile, spec) {
@@ -92,13 +93,51 @@ export function paintPreview(element, tile, spec, view) {
 }
 
 export function fullProof(tile, spec) {
-  const scale = 4,
-    proof = canvas(spec.bladeWidthMm * scale, spec.lengthMm * scale);
-  const ctx = proof.getContext('2d');
-  ctx.scale(scale, scale);
-  ctx.fillStyle = fabric(ctx, tile, spec);
-  ctx.fill(new Path2D(outline(spec.bladeWidthMm)));
-  return proof;
+  const width = Math.round((spec.bladeWidthMm * printPpi) / 25.4),
+    height = Math.round((spec.lengthMm * printPpi) / 25.4);
+  const band = canvas(width, printBandHeight),
+    ctx = band.getContext('2d', { willReadFrequently: true }),
+    path = new Path2D(outline(spec.bladeWidthMm));
+  const pattern = fabric(ctx, tile, spec);
+  return printPng(width, height, (top, rows) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, width, band.height);
+    ctx.setTransform(width / spec.bladeWidthMm, 0, 0, height / spec.lengthMm, 0, -top);
+    ctx.fillStyle = pattern;
+    ctx.fill(path);
+    return ctx.getImageData(0, 0, width, rows).data;
+  });
+}
+
+export function compareCrop(original, rect, pattern, before, after) {
+  for (const element of [before, after]) {
+    const view = element.getBoundingClientRect();
+    if (!view.width || !view.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    element.width = Math.max(1, Math.round(view.width * dpr));
+    element.height = Math.max(1, Math.round(view.height * dpr));
+    const ctx = element.getContext('2d'),
+      s = Math.min(element.width / rect.w, element.height / rect.h);
+    ctx.translate((element.width - rect.w * s) / 2, (element.height - rect.h * s) / 2);
+    ctx.scale(s, s);
+    if (element === before) {
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(original, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+    } else {
+      const fill = ctx.createPattern(pattern.tile, 'repeat');
+      fill.setTransform(
+        new DOMMatrix([
+          pattern.a[0] / pattern.tile.width,
+          pattern.a[1] / pattern.tile.width,
+          pattern.b[0] / pattern.tile.height,
+          pattern.b[1] / pattern.tile.height,
+          ...pattern.origin,
+        ]),
+      );
+      ctx.fillStyle = fill;
+      ctx.fillRect(0, 0, rect.w, rect.h);
+    }
+  }
 }
 
 const pngBytes = async (c) => {
@@ -112,12 +151,12 @@ export async function makerPack(tile, spec) {
   const { zipSync, strToU8 } = await import('../vendor/fflate.mjs');
   const files = {
     'full-tie.svg': strToU8(fullArtwork(spec, tile.toDataURL('image/png'))),
-    'full-tie.png': await pngBytes(fullProof(tile, spec)),
+    'full-tie.png': await fullProof(tile, spec),
     'repeat-tile.png': await pngBytes(tile),
     'maker-brief.json': strToU8(JSON.stringify(spec, null, 2)),
     'maker-notes.txt': strToU8(
       makerNotes(spec) +
-        'The full-tie PNG is a transparent proof at 4 pixels per millimetre. Use the SVG for physical sizing.\n',
+        'The full-tie PNG is a transparent 300 ppi proof with physical density metadata. The SVG carries the exact face dimensions in millimetres.\n',
     ),
   };
   return new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' });

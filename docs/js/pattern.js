@@ -1,3 +1,6 @@
+import { combineRepeats, enlargeCell, isolatedRepeat, refineVector, tileDimensions } from './detail.js';
+import { stripeDetail } from './stripe-detail.js';
+
 // All vectors are measured in pixels of the original, upright reference image.
 export const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 export function canvas(width, height) {
@@ -12,6 +15,8 @@ function raster(source, rect, maxEdge) {
   const out = canvas(rect.w * ratio, rect.h * ratio);
   const ctx = out.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, out.width, out.height);
   ctx.drawImage(source, rect.x, rect.y, rect.w, rect.h, 0, 0, out.width, out.height);
   return ctx.getImageData(0, 0, out.width, out.height);
 }
@@ -41,7 +46,7 @@ function fundamental(scores, low, high, limit) {
   return minima.find((i) => scores[i] <= Math.min(limit, best * 1.6 + 0.075)) || 0;
 }
 
-function findStripes(img, rect, variance) {
+function findStripes(img, native, rect, variance) {
   const { data, width: w, height: h } = img;
   if (variance < 65 || Math.min(w, h) < 8) return null;
   // A true stripe concentrates the colour variation along one normal. Scoring
@@ -52,13 +57,14 @@ function findStripes(img, rect, variance) {
       dx = Math.cos(theta),
       dy = Math.sin(theta);
     const offset = Math.min(0, dx * (w - 1)) + Math.min(0, dy * (h - 1));
-    const bins = Math.ceil((Math.abs(dx) * w + Math.abs(dy) * h) / 2) + 2;
+    const stride = Math.max(w, h) < 110 ? 1 : 2;
+    const bins = Math.ceil((Math.abs(dx) * w + Math.abs(dy) * h) / stride) + 2;
     const hist = new Float64Array(bins * 4),
       total = [0, 0, 0];
     let n = 0;
-    for (let y = 0; y < h; y += 2)
-      for (let x = 0; x < w; x += 2) {
-        const k = 4 * Math.round((x * dx + y * dy - offset) / 2),
+    for (let y = 0; y < h; y += stride)
+      for (let x = 0; x < w; x += stride) {
+        const k = 4 * Math.round((x * dx + y * dy - offset) / stride),
           p = 4 * (y * w + x);
         hist[k + 3]++;
         n++;
@@ -121,7 +127,7 @@ function findStripes(img, rect, variance) {
       }
     scores.push(diff / ((last - first - lag + 1) * variance * 2));
   }
-  const period = fundamental(scores, 5, high, 0.32);
+  const period = fundamental(scores, Math.min(w, h) < 70 ? 3 : 5, high, 0.32);
   if (!period) return null;
   // A flat projection can also come from weave running across a printed motif.
   let signal = 0;
@@ -130,36 +136,7 @@ function findStripes(img, rect, variance) {
       signal += (profile[3 * i + c] - profile[3 * (i + Math.floor(period / 2)) + c]) ** 2;
     }
   if (signal / ((last - first - period / 2) * variance) < 0.65) return null;
-  const phase = new Float64Array(period * 3),
-    mass = new Float64Array(period);
-  for (let i = first; i <= last; i++) {
-    const k = (i - first) % period;
-    mass[k] += counts[i];
-    for (let c = 0; c < 3; c++) phase[3 * k + c] += profile[3 * i + c] * counts[i];
-  }
-  for (let k = 0; k < period; k++) for (let c = 0; c < 3; c++) phase[3 * k + c] /= mass[k];
-  const sx = rect.w / w,
-    sy = rect.h / h;
-  const pw = nx ? (period * sx) / Math.abs(nx) : period * sx;
-  const ph = ny ? (period * sy) / Math.abs(ny) : period * sy;
-  const tile = canvas(clamp(pw, 32, 512), clamp(ph, 32, 512));
-  const ctx = tile.getContext('2d'),
-    out = ctx.createImageData(tile.width, tile.height);
-  for (let y = 0; y < tile.height; y++)
-    for (let x = 0; x < tile.width; x++) {
-      const t =
-        (((Math.sign(nx) * (x + 0.5)) / tile.width + (Math.sign(ny) * (y + 0.5)) / tile.height + 2) *
-          period) %
-        period;
-      const a = Math.floor(t),
-        b = (a + 1) % period,
-        f = t - a,
-        p = (y * tile.width + x) * 4;
-      for (let c = 0; c < 3; c++) out.data[p + c] = phase[3 * a + c] * (1 - f) + phase[3 * b + c] * f;
-      out.data[p + 3] = 255;
-    }
-  ctx.putImageData(out, 0, 0);
-  return { tile, a: [pw, 0], b: [0, ph], note: 'Stripe repeat recovered' };
+  return stripeDetail(img, native, rect, angle, period, variance);
 }
 
 function offsetError(img, dx, dy, step, variance) {
@@ -187,11 +164,13 @@ function findBasis(img, fine, rect) {
   if (variance < 32 || Math.min(w, h) < 12) return null;
   const maxX = Math.floor(w * 0.48),
     maxY = Math.floor(h * 0.48);
-  const score = (x, y) => offsetError(img, x, y, 2, variance);
+  const small = Math.min(rect.w, rect.h) < 85;
+  const minShift = small ? 2.7 : 5;
+  const score = (x, y) => offsetError(img, x, y, small ? 1 : 2, variance);
   const chooseAxis = (max, vertical) => {
     const scores = [Infinity];
     for (let i = 1; i <= max + 1; i++) scores.push(vertical ? score(0, i) : score(i, 0));
-    return fundamental(scores, Math.max(4, Math.floor(max * 0.07)), max, 0.32);
+    return fundamental(scores, Math.max(small ? 3 : 4, Math.floor(max * 0.07)), max, 0.32);
   };
   const px = chooseAxis(maxX, false),
     py = chooseAxis(maxY, true);
@@ -208,14 +187,22 @@ function findBasis(img, fine, rect) {
     const at = (x, y) => y * stride + x + maxX;
     for (let y = 0; y <= maxY; y++)
       for (let x = -maxX; x <= maxX; x++) {
-        if (Math.hypot(x, y) >= 5) field[at(x, y)] = score(x, y);
+        if (Math.hypot(x, y) >= minShift) field[at(x, y)] = score(x, y);
       }
     const candidates = [];
     for (let y = 0; y < maxY; y++)
       for (let x = -maxX + 1; x < maxX; x++) {
         if (!y && x <= 0) continue;
         const cost = field[at(x, y)];
-        if (cost > 0.26) continue;
+        if (cost > (small ? 0.52 : 0.26)) continue;
+        if (cost > 0.26) {
+          // Demanding an independent recurrence rejects smooth gradients that
+          // happen to resemble themselves at a single short offset.
+          const twice = Math.abs(2 * x) < w * 0.72 && 2 * y < h * 0.72;
+          if (!twice || score(2 * x, 2 * y) > 0.69) continue;
+          const half = score(Math.round(x * 0.5), Math.round(y * 0.5));
+          if (half < cost + 0.14) continue;
+        }
         let local = true;
         for (let j = Math.max(0, y - 1); j <= y + 1 && local; j++)
           for (let i = x - 1; i <= x + 1; i++) {
@@ -227,14 +214,22 @@ function findBasis(img, fine, rect) {
         if (local) candidates.push({ x, y, cost, size: Math.hypot(x, y) });
       }
     candidates.sort((a, b) => a.size * (1 + a.cost) - b.size * (1 + b.cost));
-    const a = candidates[0];
-    if (!a) return null;
-    const b = candidates.find((v) => Math.abs(a.x * v.y - a.y * v.x) > 0.42 * a.size * v.size);
-    if (!b) return null;
-    vectors = [
-      [a.x, a.y],
-      [b.x, b.y],
-    ];
+    // A half-repeat may resemble its neighbour while erasing an alternating
+    // accent. Exhaust the well-supported 2D translations before relaxing the fit.
+    for (const limit of small ? [0.26, 0.39, 0.52] : [0.26]) {
+      const eligible = candidates.filter((v) => v.cost <= limit),
+        a = eligible[0];
+      if (!a) continue;
+      const b = eligible.find((v) => Math.abs(a.x * v.y - a.y * v.x) > 0.42 * a.size * v.size);
+      if (b) {
+        vectors = [
+          [a.x, a.y],
+          [b.x, b.y],
+        ];
+        break;
+      }
+    }
+    if (!vectors) return null;
   }
   const fineVar = colourVariance(fine);
   const rx = fine.width / w,
@@ -248,7 +243,8 @@ function findBasis(img, fine, rect) {
       dy = Math.ceil(ry);
     for (let j = oy - dy; j <= oy + dy; j++)
       for (let i = ox - dx; i <= ox + dx; i++) {
-        const cost = offsetError(fine, i, j, 2, fineVar);
+        if (Math.hypot(i, j) < Math.max(2.5, Math.hypot(ox, oy) * 0.7)) continue;
+        const cost = offsetError(fine, i, j, small ? 1 : 2, fineVar);
         if (cost < best) {
           best = cost;
           result = [i, j];
@@ -260,7 +256,7 @@ function findBasis(img, fine, rect) {
     for (const divisor of [3, 2]) {
       const hx = Math.round(whole[0] / divisor),
         hy = Math.round(whole[1] / divisor);
-      if (Math.hypot(hx, hy) < 5 * Math.min(rx, ry)) continue;
+      if (Math.hypot(hx, hy) < minShift * Math.min(rx, ry)) continue;
       let candidate = [hx, hy],
         cost = Infinity;
       for (let j = hy - 1; j <= hy + 1; j++)
@@ -278,7 +274,13 @@ function findBasis(img, fine, rect) {
     }
     return result.map((v, i) => v * (i ? rect.h / fine.height : rect.w / fine.width));
   });
-  if (refined[0][0] * refined[1][1] - refined[0][1] * refined[1][0] < 0) refined.reverse();
+  const determinant = refined[0][0] * refined[1][1] - refined[0][1] * refined[1][0];
+  if (
+    Math.abs(determinant) < 0.28 * Math.hypot(...refined[0]) * Math.hypot(...refined[1]) ||
+    !determinant
+  )
+    return null;
+  if (determinant < 0) refined.reverse();
   return refined;
 }
 
@@ -331,26 +333,127 @@ function cellTile(pixels, rect, a, b, feather) {
   return tile;
 }
 
-export function reconstruct(source, rect, mode = 'auto') {
-  const pixels = raster(source, rect, 650);
-  if (mode === 'auto') {
-    const fine = raster(source, rect, 210);
-    const striped = findStripes(fine, rect, colourVariance(fine));
-    if (striped) return striped;
-    const basis = findBasis(raster(source, rect, 88), fine, rect);
+function reconstructCrop(source, rect, mode) {
+  const pixels = raster(source, rect, 780),
+    sx = rect.w / pixels.width,
+    sy = rect.h / pixels.height;
+  const original = ([x, y]) => [x * sx, y * sy];
+  const local = ([x, y]) => [x / sx, y / sy];
+  const nativeCell = (
+    vectors,
+    anchor,
+    background,
+    estimated = false,
+    observations = pixels,
+    marks = null,
+  ) => {
+    let [a, b] = vectors;
+    const determinant = a[0] * b[1] - a[1] * b[0];
+    if (Math.abs(determinant) < Math.max(1, 0.25 * Math.hypot(...a) * Math.hypot(...b))) return null;
+    if (determinant < 0) [a, b] = [b, a];
+    const combined = combineRepeats(observations, a, b, anchor, background, marks);
+    const centre = anchor ? [anchor[0] + 0.5, anchor[1] + 0.5] : [pixels.width / 2, pixels.height / 2];
+    const origin = original([centre[0] - (a[0] + b[0]) / 2, centre[1] - (a[1] + b[1]) / 2]);
+    return {
+      ...combined,
+      a: original(a),
+      b: original(b),
+      origin,
+      note: estimated
+        ? 'Motif retained · spacing estimated'
+        : combined.copies > 1
+          ? 'Fabric repeat recovered · ' + combined.copies + ' copies aligned'
+          : 'Fabric repeat recovered',
+    };
+  };
+  if (mode !== 'tile') {
+    const fine = raster(source, rect, 210),
+      coarse = raster(source, rect, 88);
+    const striped = findStripes(fine, pixels, rect, colourVariance(fine));
+    if (striped && !striped.complex && mode === 'auto') {
+      const { tile, a, b, origin, note } = striped;
+      return { tile, a, b, origin, note };
+    }
+    let basis;
+    if (striped?.complex) {
+      const rc = canvas(fine.width, fine.height);
+      rc.getContext('2d').putImageData(striped.residual, 0, 0);
+      const small = raster(rc, { x: 0, y: 0, w: fine.width, h: fine.height }, 88);
+      basis = findBasis(small, striped.residual, rect);
+      // The secondary detail and the stripe must share both translations.
+      if (
+        basis &&
+        basis.some(
+          ([x, y]) =>
+            offsetError(
+              fine,
+              Math.round((x * fine.width) / rect.w),
+              Math.round((y * fine.height) / rect.h),
+              1,
+              colourVariance(fine),
+            ) > 0.37,
+        )
+      )
+        basis = null;
+    } else if (!striped) basis = findBasis(coarse, fine, rect);
     if (basis) {
-      const [a, b] = basis;
-      return { tile: cellTile(pixels, rect, a, b, true), a, b, note: 'Fabric repeat recovered' };
+      const basisPx = basis.map((v) => refineVector(pixels, local(v)));
+      const result = nativeCell(basisPx);
+      if (result) return result;
+    }
+    const isolated = isolatedRepeat(pixels);
+    if (isolated) {
+      const result = nativeCell(
+        [isolated.a, isolated.b],
+        isolated.anchor,
+        isolated.background,
+        isolated.estimated,
+        isolated.pixels,
+        isolated.marks,
+      );
+      if (result) return result;
     }
   }
-  const auto = mode === 'auto',
-    f = auto ? 0.87 : 1;
+  const fallback = mode === 'auto',
+    f = fallback ? 0.96 : 1;
   const a = [rect.w * f, 0],
     b = [0, rect.h * f];
+  const raw = cellTile(pixels, rect, a, b, fallback);
+  const data = raw.getContext('2d').getImageData(0, 0, raw.width, raw.height);
+  const [tw, th] = tileDimensions(local(a), local(b));
   return {
-    tile: cellTile(pixels, rect, a, b, auto),
+    tile: enlargeCell(
+      data,
+      Math.max(raw.width, tw),
+      Math.max(raw.height, th),
+      mode === 'tile' ? 0.12 : 0.48,
+    ),
     a,
     b,
-    note: auto ? 'Repeat uncertain · sample tiled' : 'Selection tiled',
+    origin: [(rect.w - a[0]) / 2, (rect.h - b[1]) / 2],
+    note: fallback
+      ? 'Repeat uncertain · sample retained'
+      : mode === 'motif'
+        ? 'Motif retained · selection tiled'
+        : 'Selection tiled',
   };
+}
+export function reconstruct(source, selection, mode = 'auto') {
+  // Read whole native pixels once. A fractional canvas crop would low-pass
+  // the screenshot before any registered observations could be recovered.
+  if (mode === 'tile') return reconstructCrop(source, selection, mode);
+  const w = source.naturalWidth || source.width,
+    h = source.naturalHeight || source.height;
+  const x = clamp(Math.floor(selection.x), 0, w - 1),
+    y = clamp(Math.floor(selection.y), 0, h - 1);
+  const rect = {
+    x,
+    y,
+    w: clamp(Math.ceil(selection.x + selection.w) - x, 1, w - x),
+    h: clamp(Math.ceil(selection.y + selection.h) - y, 1, h - y),
+  };
+  const result = reconstructCrop(source, rect, mode);
+  result.origin[0] += x - selection.x;
+  result.origin[1] += y - selection.y;
+  return result;
 }

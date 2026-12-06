@@ -8,14 +8,14 @@ Paste a screenshot, drop a photo, or open a sample fabric. Tieform finds the tie
 
 1. Copy the image itself and press **Ctrl+V** or **⌘V** anywhere in the studio. **Upload a photo** also accepts JPG, PNG and WebP.
 2. Check the selection. A flat section of the blade with two or more visible repeats gives the algorithm more information. Drag a new rectangle for difficult shots. On a keyboard, focus the photo and use the arrow keys to move the box or + and − to resize it.
-3. Inspect the **Fabric**, **Knotted** and **Full length** views. **Tile my selection** gives direct control when the automatic repeat is uncertain.
-4. **Download maker files** produces a ZIP with an SVG at finished face dimensions, a transparent full-length PNG proof, a PNG repeat cell, physical placement vectors and notes for a maker.
+3. Inspect the **Fabric**, **Knotted** and **Full length** views. **Compare** shows the selected photo pixels and the reconstruction at the same magnification. Use **Preserve motifs** for crests or accents and **Tile my selection** when you want a specific complete region repeated.
+4. **Download maker files** produces a ZIP with an SVG at finished face dimensions, a transparent 300 ppi full-length PNG proof, a PNG repeat cell, physical placement vectors and notes for a maker.
 
-The studio estimates physical scale from the photograph. Cropping, perspective, blur, screen colour and fabric folds affect the match. The maker uses their own cutting pattern, bleed, lining and finishing details, then confirms the design on a physical proof.
+The studio shows how many original pixels are in the selected fabric. Two or more visible copies can improve a small motif. An isolated crest can preserve its visible colours and silhouette even when its exact spacing must be estimated. Fine lettering or a symbol already lost to blur may need a closer reference. The studio estimates physical scale from the photograph. Cropping, perspective, blur, screen colour and fabric folds affect the match. The maker uses their own cutting pattern, bleed, lining and finishing details, then confirms the design on a physical proof.
 
 ## How it works
 
-The first personal photo loads a bundled MediaPipe EfficientDet-Lite0 model in the browser. It detects neckties and proposes a patch inside the visible blade. Manual selection works even when the model cannot locate the tie. The pattern estimator measures colour variation along candidate stripe directions and searches for matching translations in two dimensions for other motifs. It blends equivalent cell edges and preserves oblique repeat vectors. Samples use predefined fabric areas and the same reconstruction code as uploads.
+The first personal photo loads a bundled MediaPipe EfficientDet-Lite0 model in the browser. It detects neckties and proposes a patch inside the visible blade. Manual selection works even when the model cannot locate the tie. The pattern estimator reads the chosen area from the original upload. It pools stripe colours at fractional-pixel offsets and checks for residual two-dimensional motifs before simplifying a design to stripes. For dots, diamonds and mixed prints it registers repeated cells and back-projects measured pixel errors into a shared tile. Sparse badges can use the visible neighbours to estimate spacing. A 300 ppi PNG writer renders the tie in short bands to support mobile canvas limits. Samples use predefined fabric areas and the same reconstruction code as uploads.
 
 The public GitHub Pages build serves the files in `docs/`. Photos, reconstruction and ZIP exports stay on the device. An uploaded photo is never committed, saved to a server or sent to an AI provider. The public build has no checkout endpoint.
 
@@ -25,7 +25,7 @@ For the browser studio alone, run `python3 -m http.server 4173 --directory docs`
 
 The optional Node service requires Node 22.13 or newer. Run `npm ci`, then `npm start`. By default it serves the studio at `http://127.0.0.1:4173` with ordering offline. Run `npm test` for the order and artwork regression tests.
 
-With Python Playwright and Chromium installed, run `python3 tests/browser.py http://127.0.0.1:4173/` against a running studio to verify all three calibrated repeats, ZIP contents and the mobile editor.
+With Python Playwright and Chromium installed, run `python3 tests/browser.py http://127.0.0.1:4173/` against a running studio to verify the calibrated repeats, low-resolution motifs, physical PNG density and the mobile comparison view.
 
 ## Paid orders and manufacturing
 

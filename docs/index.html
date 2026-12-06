@@ -197,6 +197,7 @@
               <p id="crop-tip" class="muted">
                 Drag a box around flat fabric with a complete repeat. Drag a corner to resize it.
               </p>
+              <p id="sample-pixels" class="muted"></p>
               <div class="adjustments">
                 <div class="control-line">
                   <label for="scale">Pattern scale</label
@@ -220,6 +221,7 @@
                   <label for="method">Pattern repeat</label
                   ><select id="method">
                     <option value="auto">Detect repeat</option>
+                    <option value="motif">Preserve motifs</option>
                     <option value="tile">Tile my selection</option>
                   </select>
                 </div>
@@ -233,9 +235,27 @@
                 <button type="button" data-view="knotted" aria-pressed="true">Knotted</button
                 ><button type="button" data-view="full" aria-pressed="false">Full length</button
                 ><button type="button" data-view="fabric" aria-pressed="false">Fabric</button>
+                <button type="button" data-view="compare" aria-pressed="false">Compare</button>
               </div>
             </div>
             <div id="preview-well" class="preview-well">
+              <div id="comparison" aria-label="Detail comparison at the original fabric scale" hidden>
+                <figure>
+                  <figcaption>Original crop</figcaption>
+                  <div>
+                    <canvas id="detail-before" aria-label="Magnified original fabric selection"></canvas>
+                  </div>
+                </figure>
+                <figure>
+                  <figcaption>Reconstructed fabric</figcaption>
+                  <div>
+                    <canvas
+                      id="detail-after"
+                      aria-label="Reconstructed repeat at the same scale"
+                    ></canvas>
+                  </div>
+                </figure>
+              </div>
               <canvas
                 id="preview"
                 role="img"
@@ -250,11 +270,12 @@
         <div class="export-bar">
           <div>
             <h2>Your maker files</h2>
-            <p>Full-length artwork, a repeat tile, and the dimensions for a fabric proof.</p>
+            <p>Full-length 300 ppi artwork, a repeat tile, and the dimensions for a fabric proof.</p>
           </div>
           <div class="export-actions">
             <button class="button primary" type="button" id="download">
-              <svg class="icon"><use href="#icon-download" /></svg>Download maker files</button
+              <svg class="icon"><use href="#icon-download" /></svg
+              ><span id="download-label">Download maker files</span></button
             ><button class="button secondary" type="button" id="order" hidden>
               <svg class="icon"><use href="#icon-bag" /></svg>Order this tie
             </button>
@@ -300,8 +321,9 @@
         </p>
         <h3>Review the reconstruction</h3>
         <p>
-          Check the fabric and full-length views. Adjust the scale and angle to match what you see.
-          Details hidden in the photograph can only be estimated.
+          Open Compare to check a small motif against the original crop. If an accent disappears, choose
+          Preserve motifs or draw a box around a complete motif and select Tile my selection. Adjust the
+          scale and angle in the tie views. Details hidden in the photograph can only be estimated.
         </p>
         <h3>Take it to a maker</h3>
         <p>

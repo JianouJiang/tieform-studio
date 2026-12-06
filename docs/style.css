@@ -969,3 +969,43 @@ nav a {
     text-transform: capitalize;
   }
 }
+
+#comparison {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+}
+#comparison figure {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #f0eade;
+  padding: 12px;
+}
+#comparison figcaption {
+  font: 500 0.86rem var(--sans);
+  color: var(--soft);
+  padding: 4px 0 10px;
+  text-align: center;
+}
+#comparison figure > div {
+  position: relative;
+  flex: 1;
+  min-height: 10px;
+}
+#comparison figure canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.preview-panel .panel-head {
+  flex-wrap: wrap;
+}
+#sample-pixels {
+  font-size: 0.82rem;
+}

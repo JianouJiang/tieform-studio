@@ -1,6 +1,6 @@
 import { canvas, clamp, reconstruct } from './pattern.js';
 import { designSpec } from './artwork.js';
-import { paintPreview, makerPack } from './render.js';
+import { paintPreview, makerPack, compareCrop } from './render.js';
 
 const $ = (id) => document.getElementById(id);
 const buttons = (query, fn) =>
@@ -19,6 +19,9 @@ const samples = {
 };
 const state = {
   source: null,
+  original: null,
+  nativePattern: null,
+  nativeRect: null,
   rect: null,
   pattern: null,
   view: 'knotted',
@@ -64,17 +67,47 @@ function currentSpec() {
 function renderView() {
   if (!state.pattern || $('editor').hidden) return;
   const spec = currentSpec();
-  paintPreview(preview, state.pattern.tile, spec, state.view);
-  preview.setAttribute(
-    'aria-label',
-    { knotted: 'Knotted tie', full: 'Full-length untied tie', fabric: 'Repeated fabric' }[state.view] +
-      ' reconstructed from your selection',
-  );
+  const comparing = state.view === 'compare';
+  preview.hidden = comparing;
+  $('comparison').hidden = !comparing;
+  if (comparing)
+    compareCrop(
+      state.original,
+      state.nativeRect,
+      state.nativePattern,
+      $('detail-before'),
+      $('detail-after'),
+    );
+  else {
+    paintPreview(preview, state.pattern.tile, spec, state.view);
+    preview.setAttribute(
+      'aria-label',
+      { knotted: 'Knotted tie', full: 'Full-length untied tie', fabric: 'Repeated fabric' }[state.view] +
+        ' reconstructed from your selection',
+    );
+  }
   $('tie-size').textContent = `145 × ${spec.bladeWidthMm / 10} cm`;
   $('pattern-note').textContent = state.pattern.note;
 }
 function rebuild() {
-  state.pattern = reconstruct(state.source, state.rect, $('method').value);
+  const sx = state.original.naturalWidth / state.source.width,
+    sy = state.original.naturalHeight / state.source.height,
+    r = state.rect;
+  const exact = { x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy };
+  const result = reconstruct(state.original, exact, $('method').value);
+  state.nativePattern = result;
+  state.nativeRect = exact;
+  const displayVector = ([x, y]) => [x / sx, y / sy];
+  state.pattern = { ...result, a: displayVector(result.a), b: displayVector(result.b) };
+  const small = Math.min(exact.w, exact.h),
+    repeatPixels = Math.min(Math.hypot(...result.a), Math.hypot(...result.b));
+  let guidance = '';
+  if (result.copies > 1 && repeatPixels < 8)
+    guidance = ` Each repeat spans about ${Math.round(repeatPixels)} px. Fine markings are uncertain.`;
+  else if (small < 18) guidance = ' A closer photo will help resolve fine details.';
+  else if (small < 65 && !result.copies) guidance = ' Include a second copy of the motif when possible.';
+  $('sample-pixels').textContent =
+    `${Math.round(exact.w)} × ${Math.round(exact.h)} source pixels.` + guidance;
   renderView();
 }
 function route(scroll = true) {
@@ -117,8 +150,7 @@ function setZoom(value) {
     w,
     h,
   };
-  reference.width = Math.round(w);
-  reference.height = Math.round(h);
+
   $('zoom-out').disabled = state.zoom === 1;
   $('zoom-in').disabled = state.zoom === 8;
   $('zoom-value').textContent = state.zoom + '×';
@@ -131,8 +163,29 @@ function drawReference() {
   const ctx = reference.getContext('2d'),
     v = state.window,
     r = state.rect;
+  const well = $('reference-well'),
+    css = getComputedStyle(well);
+  const fit = Math.min(
+    (well.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)) / v.w,
+    (well.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / v.h,
+  );
+  if (!(fit > 0)) return;
+  const cssW = Math.max(1, v.w * fit),
+    cssH = Math.max(1, v.h * fit),
+    dpr = Math.min(devicePixelRatio || 1, 2);
+  reference.style.width = cssW + 'px';
+  reference.style.height = cssH + 'px';
+  const pw = Math.round(cssW * dpr),
+    ph = Math.round(cssH * dpr);
+  if (reference.width !== pw) reference.width = pw;
+  if (reference.height !== ph) reference.height = ph;
+  const sx = state.original.naturalWidth / state.source.width,
+    sy = state.original.naturalHeight / state.source.height;
   ctx.setTransform(reference.width / v.w, 0, 0, reference.height / v.h, 0, 0);
-  ctx.drawImage(state.source, v.x, v.y, v.w, v.h, 0, 0, v.w, v.h);
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, v.w, v.h);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(state.original, v.x * sx, v.y * sy, v.w * sx, v.h * sy, 0, 0, v.w, v.h);
   ctx.save();
   ctx.translate(-v.x, -v.y);
   ctx.fillStyle = 'rgba(22,18,16,.42)';
@@ -197,6 +250,7 @@ async function startImage(url, name, sample, revision) {
     w = source.width,
     h = source.height;
   state.source = source;
+  state.original = img;
   state.manual = false;
   state.gesture = null;
   state.pattern = null;
@@ -479,6 +533,7 @@ $('download').addEventListener('click', async () => {
   if (activeDownload || !state.pattern) return;
   activeDownload = true;
   $('download').disabled = true;
+  $('download-label').textContent = 'Preparing 300 ppi files…';
   try {
     const blob = await makerPack(state.pattern.tile, currentSpec()),
       url = URL.createObjectURL(blob);
@@ -495,6 +550,7 @@ $('download').addEventListener('click', async () => {
   } finally {
     activeDownload = false;
     $('download').disabled = false;
+    $('download-label').textContent = 'Download maker files';
   }
 });
 
